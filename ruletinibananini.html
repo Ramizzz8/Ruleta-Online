@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Ruleta Casino Profesional</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        background: radial-gradient(circle at top, #0f5132, #020b07);
+        font-family: 'Segoe UI', Arial, sans-serif;
+        color: #fff;
+        padding: 20px;
+      }
+      .app {
+        display: grid;
+        grid-template-columns: auto 380px;
+        gap: 40px;
+        max-width: 1000px;
+      }
+      .roulette-container {
+        position: relative;
+        width: 460px;
+        height: 460px;
+      }
+      canvas {
+        border-radius: 50%;
+        box-shadow: 0 0 50px rgba(0, 0, 0, 0.8);
+      }
+      .ball {
+        position: absolute;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 30% 30%, #fff, #ccc);
+        box-shadow: 0 0 10px rgba(255, 255, 255, 0.8);
+        top: 50%;
+        left: 50%;
+        margin-top: -8px;
+        margin-left: -8px;
+        z-index: 3;
+        pointer-events: none;
+      }
+      .panel {
+        background: rgba(0, 0, 0, 0.7);
+        border-radius: 20px;
+        padding: 20px;
+        border: 1px solid #333;
+      }
+      .balance-box {
+        font-size: 24px;
+        text-align: center;
+        margin-bottom: 20px;
+        color: gold;
+        font-weight: bold;
+      }
+      .board {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+        margin-bottom: 20px;
+      }
+      .cell {
+        height: 45px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        border-radius: 6px;
+        font-weight: bold;
+        transition: 0.2s;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        user-select: none;
+      }
+      .cell:hover {
+        filter: brightness(1.3);
+        transform: scale(1.05);
+      }
+      .cell.selected {
+        outline: 3px solid gold;
+        box-shadow: 0 0 15px gold;
+      }
+      .controls button {
+        width: 100%;
+        padding: 15px;
+        font-size: 18px;
+        font-weight: bold;
+        border-radius: 10px;
+        border: none;
+        cursor: pointer;
+        background: linear-gradient(#4caf50, #2e7d32);
+        color: white;
+        margin-top: 10px;
+        transition: 0.2s;
+      }
+      .controls button#clearBtn {
+        background: linear-gradient(#555, #222);
+        font-size: 14px;
+      }
+      .controls button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.8);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        z-index: 100;
+      }
+      .overlay.show {
+        display: flex;
+      }
+      .overlay-box {
+        padding: 40px;
+        border-radius: 20px;
+        text-align: center;
+        min-width: 200px;
+      }
+      .win {
+        background: #2e7d32;
+        color: white;
+        box-shadow: 0 0 50px #4caf50;
+      }
+      .lose {
+        background: #c62828;
+        color: white;
+        box-shadow: 0 0 50px #ef5350;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <div class="roulette-container">
+        <canvas id="roulette" width="460" height="460"></canvas>
+        <div class="ball" id="ball"></div>
+      </div>
+
+      <div class="panel">
+        <div class="balance-box">SALDO: $<span id="balance">1000</span></div>
+        <div class="board" id="board"></div>
+        <div class="controls">
+          <button id="spinBtn">GIRAR RULETA</button>
+          <button id="clearBtn">LIMPIAR APUESTAS</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="overlay" id="overlay">
+      <div class="overlay-box" id="overlayBox"></div>
+    </div>
+
+    <script>
+      const canvas = document.getElementById('roulette');
+      const ctx = canvas.getContext('2d');
+      const radius = canvas.width / 2;
+      const ball = document.getElementById('ball');
+      const balanceEl = document.getElementById('balance');
+      const spinBtn = document.getElementById('spinBtn');
+      const clearBtn = document.getElementById('clearBtn');
+      const board = document.getElementById('board');
+      const overlay = document.getElementById('overlay');
+      const overlayBox = document.getElementById('overlayBox');
+
+      let balance = 1000;
+      const CHIP = 50;
+      let currentBets = [];
+      let isSpinning = false;
+      let wheelRotation = 0;
+      let ballRotation = 0;
+
+      const numbers = [
+        0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20,
+        14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26,
+      ];
+      const red = [1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36];
+
+      function drawWheel() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.save();
+        ctx.translate(radius, radius);
+        ctx.rotate(wheelRotation);
+
+        const arcSize = (Math.PI * 2) / numbers.length;
+
+        numbers.forEach((num, i) => {
+          const angle = i * arcSize;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.arc(0, 0, radius, angle, angle + arcSize);
+          ctx.fillStyle = num === 0 ? '#008000' : red.includes(num) ? '#c62828' : '#212121';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+          ctx.stroke();
+
+          ctx.save();
+          ctx.rotate(angle + arcSize / 2);
+          ctx.fillStyle = 'white';
+          ctx.font = 'bold 14px Arial';
+          ctx.textAlign = 'right';
+          ctx.fillText(num, radius - 20, 5);
+          ctx.restore();
+        });
+        ctx.restore();
+      }
+
+      function updateBallPosition() {
+        const ballRadiusDist = radius - 25;
+        // La posición visual de la bola depende de su propia rotación
+        const x = radius + Math.cos(ballRotation) * ballRadiusDist;
+        const y = radius + Math.sin(ballRotation) * ballRadiusDist;
+        ball.style.transform = `translate(${x - radius}px, ${y - radius}px)`;
+      }
+
+      function animate() {
+        drawWheel();
+        updateBallPosition();
+        requestAnimationFrame(animate);
+      }
+
+      spinBtn.onclick = () => {
+        if (isSpinning || currentBets.length === 0) return;
+
+        isSpinning = true;
+        spinBtn.disabled = true;
+        clearBtn.disabled = true;
+
+        const winningIndex = Math.floor(Math.random() * numbers.length);
+        const winningNumber = numbers[winningIndex];
+
+        const duration = 5000;
+        const startTime = performance.now();
+
+        const startWheelRot = wheelRotation;
+        const extraSpinsWheel = Math.PI * 2 * 4;
+
+        const arcSize = (Math.PI * 2) / numbers.length;
+        // Calculamos el ángulo final para que la bola caiga en el índice correcto
+        const finalWheelRotation = startWheelRot + extraSpinsWheel;
+        const targetBallAngle = winningIndex * arcSize + arcSize / 2;
+
+        function step(now) {
+          let progress = (now - startTime) / duration;
+          if (progress > 1) progress = 1;
+
+          const ease = 1 - Math.pow(1 - progress, 3); // Cubic ease out
+
+          wheelRotation = startWheelRot + (extraSpinsWheel + Math.PI * 2) * ease;
+
+          // La bola gira mucho más rápido y en sentido contrario, aterrizando en el target
+          const ballSpins = Math.PI * 2 * 12;
+          ballRotation = -ballSpins * ease + (targetBallAngle + wheelRotation);
+
+          if (progress < 1) {
+            requestAnimationFrame(step);
+          } else {
+            setTimeout(() => resolve(winningNumber), 500);
+          }
+        }
+        requestAnimationFrame(step);
+      };
+
+      function resolve(result) {
+        let winAmount = 0;
+        currentBets.forEach((bet) => {
+          if (checkWin(bet, result)) winAmount += bet.amount * bet.mult;
+        });
+
+        balance += winAmount;
+        updateBalance();
+        showOverlay(result, winAmount);
+
+        currentBets = [];
+        isSpinning = false;
+        spinBtn.disabled = false;
+        clearBtn.disabled = false;
+        document.querySelectorAll('.cell').forEach((c) => c.classList.remove('selected'));
+      }
+
+      function checkWin(bet, n) {
+        if (bet.type === 'number') return bet.value === n;
+        if (bet.type === 'red') return red.includes(n);
+        if (bet.type === 'black') return !red.includes(n) && n !== 0;
+        if (bet.type === 'even') return n !== 0 && n % 2 === 0;
+        if (bet.type === 'odd') return n % 2 !== 0;
+        if (bet.type === 'dozen1') return n >= 1 && n <= 12;
+        if (bet.type === 'dozen2') return n >= 13 && n <= 24;
+        if (bet.type === 'dozen3') return n >= 25 && n <= 36;
+        return false;
+      }
+
+      function addBet(bet, el) {
+        if (isSpinning || balance < bet.amount) return;
+        balance -= bet.amount;
+        currentBets.push(bet);
+        el.classList.add('selected');
+        updateBalance();
+      }
+
+      clearBtn.onclick = () => {
+        if (isSpinning) return;
+        currentBets.forEach((bet) => (balance += bet.amount));
+        currentBets = [];
+        document.querySelectorAll('.cell').forEach((c) => c.classList.remove('selected'));
+        updateBalance();
+      };
+
+      function updateBalance() {
+        balanceEl.textContent = balance;
+      }
+
+      function showOverlay(num, win) {
+        overlayBox.className = 'overlay-box ' + (win > 0 ? 'win' : 'lose');
+        overlayBox.innerHTML = `<h1>${num}</h1><p>${
+          win > 0 ? '¡GANASTE $' + win + '!' : 'SIN PREMIO'
+        }</p>`;
+        overlay.classList.add('show');
+        setTimeout(() => overlay.classList.remove('show'), 3000);
+      }
+
+      function createBoard() {
+        board.innerHTML = '';
+        // Cero
+        const zero = document.createElement('div');
+        zero.className = 'cell';
+        zero.textContent = '0';
+        zero.style.background = 'green';
+        zero.style.gridColumn = 'span 3';
+        zero.onclick = () => addBet({ type: 'number', value: 0, amount: CHIP, mult: 36 }, zero);
+        board.appendChild(zero);
+
+        // Números
+        for (let i = 1; i <= 36; i++) {
+          const c = document.createElement('div');
+          c.className = 'cell';
+          c.textContent = i;
+          c.style.background = red.includes(i) ? '#c62828' : '#212121';
+          c.onclick = () => addBet({ type: 'number', value: i, amount: CHIP, mult: 36 }, c);
+          board.appendChild(c);
+        }
+
+        // Especiales
+        const specs = [
+          { l: 'ROJO', t: 'red', m: 2, c: '#c62828' },
+          { l: 'NEGRO', t: 'black', m: 2, c: '#212121' },
+          { l: 'PAR', t: 'even', m: 2, c: '#444' },
+          { l: 'IMPAR', t: 'odd', m: 2, c: '#444' },
+          { l: '1-12', t: 'dozen1', m: 3, c: '#444' },
+          { l: '13-24', t: 'dozen2', m: 3, c: '#444' },
+          { l: '25-36', t: 'dozen3', m: 3, c: '#444' },
+        ];
+        specs.forEach((s) => {
+          const d = document.createElement('div');
+          d.className = 'cell';
+          d.textContent = s.l;
+          d.style.background = s.c;
+          d.onclick = () => addBet({ type: s.t, amount: CHIP, mult: s.m }, d);
+          board.appendChild(d);
+        });
+      }
+
+      createBoard();
+      animate();
+    </script>
+  </body>
+</html>
